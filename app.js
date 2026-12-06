@@ -1,34 +1,35 @@
-const API_URL='https://script.google.com/macros/s/AKfycbxuxcx6czOscNTm4oDSY7fDkMRAgSYeM6N_9ogu36s1CzqQxyWjEJXzpOUQYYHyrtmE/exec', CUR='₹', PAY_URL='https://razorpay.me/@weyggle?amount=CVDUr6Uxp2FOGZGwAHntNg%3D%3D';
+const API_URL='https://script.google.com/macros/s/AKfycbwh_STUe3i10pP-ZuYMzFrcIECPioWzdtHbVyi6rt7sfWJA0eAcrlDLLmARx6SLdB_k/exec', CUR='₹', PAY_URL='https://rzp.io/l/YOUR_PAYMENT_LINK';
 // ---- Google Sheets backend client (talks to Code.gs web app) ----
 const api=async(action,d={})=>{if(API_URL.includes('PASTE'))return{data:null,error:{message:'API_URL is not set. Paste your Apps Script Web app URL at the top of app.js.'}};try{const r=await fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action,token:localStorage.getItem('hisab_tok'),...d})});
  const tx=await r.text();let j;try{j=JSON.parse(tx)}catch(_){return{data:null,error:{message:'Server sent a web page instead of data. In Apps Script, redeploy as Web app with Access = Anyone, and use the URL ending in /exec.'}}}return j.error?{data:null,error:{message:j.error}}:{data:j.data,error:null}}catch(e){return{data:null,error:{message:'Network error. Check API_URL and internet.'}}}};
-const sb=(()=>{let AC=[],LC=null,POLL=null,CBS=[],last='';
+const sb=(()=>{let AC=[],LC=null,HC=null,POLL=null,CBS=[],last='';
+ const home=()=>{if(!HC||Date.now()-HC.t>3000)HC={t:Date.now(),p:api('home')};return HC.p};
  const ld=g=>{if(!LC||LC.g!==g||Date.now()-LC.t>1500)LC={g,t:Date.now(),p:api('load',{gid:g})};return LC.p};
  function q(t){let f={},op='sel',pl,cols='';
   const o={select(c){cols=c||'';return o},eq(k,v){f[k]=v;return o},in(k,a){f[k]=a;return o},order(){return o},limit(){return o},insert(p){op='ins';pl=p;return o},delete(){op='del';return o},then(a,b){return run().then(a,b)}};
   async function run(){
-   if(op=='ins'){LC=null;return api(t=='expenses'?'addExpense':'addSettlement',{gid:pl.group_id,...pl})}
-   if(op=='del'){LC=null;return api('delExpense',{id:f.id})}
-   if(t=='profiles'){const r=await api('me');return r.error?r:{data:[{pro:r.data.pro}],error:null}}
-   if(t=='group_members'&&cols.includes('groups('))return api('groups');
-   if(t=='expenses'&&Array.isArray(f.group_id))return api('previews',{gids:f.group_id});
+   if(op=='ins'){LC=HC=null;return api(t=='expenses'?'addExpense':'addSettlement',{gid:pl.group_id,...pl})}
+   if(op=='del'){LC=HC=null;return api('delExpense',{id:f.id})}
+   if(t=='profiles'){const r=await home();return r.error?r:{data:[{pro:r.data.pro}],error:null}}
+   if(t=='group_members'&&cols.includes('groups(')){const r=await home();return r.error?r:{data:r.data.groups,error:null}}
+   if(t=='expenses'&&Array.isArray(f.group_id)){const r=await home();return r.error?r:{data:r.data.previews,error:null}}
    const r=await ld(f.group_id);if(r.error)return r;
    return{data:t=='group_members'?r.data.members:t=='expenses'?r.data.expenses:r.data.settlements,error:null}}
   return o}
  const me=e=>({id:e,email:e});
  return{from:q,
-  auth:{getSession:async()=>{if(!localStorage.getItem('hisab_tok'))return{data:{session:null}};const r=await api('me');
+  auth:{getSession:async()=>{if(!localStorage.getItem('hisab_tok'))return{data:{session:null}};const r=await home();
     if(r.error){localStorage.removeItem('hisab_tok');return{data:{session:null}}}return{data:{session:{user:me(r.data.email)}}}},
    onAuthStateChange:cb=>{AC.push(cb);return{}},
    signInWithOtp:async({email})=>({error:(await api('sendOtp',{email})).error}),
    verifyOtp:async({email,token})=>{const r=await api('verifyOtp',{email,code:token});if(r.error)return{error:r.error};
-    localStorage.setItem('hisab_tok',r.data.token);AC.forEach(c=>c('SIGNED_IN',{user:me(r.data.email)}));return{error:null}},
-   signOut:async()=>{localStorage.removeItem('hisab_tok');AC.forEach(c=>c('SIGNED_OUT',null))}},
+    localStorage.setItem('hisab_tok',r.data.token);HC=null;AC.forEach(c=>c('SIGNED_IN',{user:me(r.data.email)}));return{error:null}},
+   signOut:async()=>{localStorage.removeItem('hisab_tok');HC=LC=null;AC.forEach(c=>c('SIGNED_OUT',null))}},
   channel:n=>{const c={on(a,b,cb){if(!CBS.includes(cb))CBS.push(cb);return c},
     subscribe(){clearInterval(POLL);last='';POLL=setInterval(async()=>{if(document.hidden)return;const r=await api('ver',{gid:n.slice(1)});
-     if(r.error)return;if(last&&r.data!==last)CBS.forEach(f=>f());last=r.data},5000);return c}};CBS=[];return c},
+     if(r.error)return;if(last&&r.data!==last)CBS.forEach(f=>f());last=r.data},8000);return c}};CBS=[];return c},
   removeChannel:()=>{clearInterval(POLL);CBS=[]},
-  rpc:async(n,a)=>n=='create_group'?api('createGroup',{name:a.gname,myname:a.myname}):api('joinGroup',{code:a.c,myname:a.myname})}})();
+  rpc:async(n,a)=>{HC=LC=null;return n=='create_group'?api('createGroup',{name:a.gname,myname:a.myname}):api('joinGroup',{code:a.c,myname:a.myname})}}})();
 
 const COL=['#d4a017','#1f9d7a','#3b82f6','#e0457b','#8b5cf6','#f97316','#14b8a6','#ef4444'];
 const KW={'🛒':'grocer|sabzi|vegetable|milk|fruit|egg|atta|rice|dal','🍲':'food|dinner|lunch|pizza|biryani|chai|tea|snack','🏠':'rent','💡':'electric|light|bijli','📶':'wifi|internet|recharge','🔥':'gas|cylinder','💧':'water','🚕':'uber|ola|auto|petrol|cab','🎬':'movie|party|netflix|trip','🧹':'maid|clean|soap|bai|cook'};
@@ -89,8 +90,10 @@ function chat(){V='chat';const keep=$('#tx')?.value||'',had=document.activeEleme
 function tp(id){const i=part.indexOf(id);i>=0?part.splice(i,1):part.push(id);chat()}
 async function add(){const t=$('#tx').value.trim(),m=t.match(/\d+(\.\d+)?/);if(!m)return alert('Include the amount, e.g. “450 vegetables”');if(!part.length)return alert('Select at least one person');
  const descr=t.replace(m[0],'').replace(/^\s*(for|on|-)\s+/i,'').trim()||'Expense';
- const{error}=await sb.from('expenses').insert({group_id:G.id,payer:payer||U.id,amt:+m[0],descr,cat:ico(descr),part});if(error)return err(error);$('#tx').value='';load()}
-async function delX(id,by){if(by!==U.id)return;if(!confirm('Delete this expense?'))return;const{error}=await sb.from('expenses').delete().eq('id',id);error?err(error):load()}
+ const row={group_id:G.id,payer:payer||U.id,amt:+m[0],descr,cat:ico(descr),part:[...part]};
+ X.push({...row,id:'tmp'+Date.now(),created_by:U.id,created_at:Date.now()});$('#tx').value='';chat();   // show instantly, save in background
+ const{error}=await sb.from('expenses').insert(row);if(error)err(error);load()}
+async function delX(id,by){if(by!==U.id)return;if(!confirm('Delete this expense?'))return;X=X.filter(e=>e.id!==id);chat();const{error}=await sb.from('expenses').delete().eq('id',id);if(error)err(error);load()}
 
 function info(){V='info';const b=bal(),p=plan();
  A.innerHTML=`<div class="hd"><button class="ib" onclick="chat()">←</button><b>Group info</b></div><div class="pg">
